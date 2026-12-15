@@ -1,0 +1,23 @@
+
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "hokm-del-server",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-15",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "HOKM_ROOM",
+        "class_name": "HokmRoom"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "HokmRoom"
+      ]
+    }
+  ]
+}
