@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>حکم دل | بازی آنلاین</title>
+<style>
+:root{color-scheme:dark;--gold:#e7bd68;--panel:#17251f;--muted:#b9c8bd}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;font-family:Tahoma,Arial,sans-serif;background:radial-gradient(circle at top,#25483a,#0b1712 65%);color:#fff;display:grid;place-items:center;padding:18px}
+main{width:min(100%,480px);background:rgba(15,31,24,.94);border:1px solid #54715d;border-radius:24px;padding:26px;box-shadow:0 20px 60px #0008}
+h1{text-align:center;color:var(--gold);font-size:34px;margin:5px 0}
+.sub{text-align:center;color:var(--muted);margin:0 0 24px}
+label{display:block;margin:14px 0 7px;color:#e9e2ce}
+input{width:100%;padding:14px;border-radius:12px;border:1px solid #597260;background:#0b1712;color:white;font-size:16px}
+button{width:100%;padding:14px;margin-top:12px;border:0;border-radius:12px;background:linear-gradient(135deg,#f0d18a,#bd8a39);color:#1b2119;font-weight:bold;font-size:16px;cursor:pointer}
+button.secondary{background:#294b3b;color:#fff;border:1px solid #66836e}
+button:disabled{opacity:.6}
+#status{margin-top:16px;padding:12px;border-radius:10px;background:#0b1712;color:#d9e5da;line-height:1.8;white-space:pre-wrap}
+#room{display:none;margin-top:18px;padding:16px;border:1px solid #6b865f;border-radius:14px}
+.code{font-size:28px;letter-spacing:4px;color:var(--gold);text-align:center;font-weight:bold}
+ul{padding-right:22px;line-height:2}
+small{color:#9fb3a5;display:block;text-align:center;margin-top:18px}
+</style>
+</head>
+<body>
+<main>
+<h1>حُکمِ دل</h1>
+<p class="sub">اتاق آنلاین دوستانه</p>
+<label for="playerName">نام بازیکن</label>
+<input id="playerName" maxlength="20" placeholder="نام خود را وارد کنید">
+<button id="createBtn">ساخت اتاق جدید</button>
+<label for="roomCode">کد اتاق</label>
+<input id="roomCode" maxlength="6" placeholder="مثلاً A1B2C3" style="text-transform:uppercase">
+<button class="secondary" id="joinBtn">ورود به اتاق</button>
+<div id="status">برای شروع، نام خود را وارد کنید و اتاق بسازید یا با کد وارد اتاق شوید.</div>
+<section id="room">
+<div>کد اتاق شما:</div>
+<div class="code" id="shownCode"></div>
+<button class="secondary" id="copyBtn">کپی کد اتاق</button>
+<h3>بازیکنان حاضر</h3>
+<ul id="players"></ul>
+</section>
+<small>نسخه آزمایشی لابی آنلاین؛ اجرای خودِ بازی حکم هنوز به این نسخه اضافه نشده است.</small>
+</main>
+<script>
+const API='https://hokm-del-server.farzaneyari368.workers.dev';
+const $=id=>document.getElementById(id);
+let currentCode='', playerId='', socket=null, refreshTimer=null;
+function status(t){$('status').textContent=t}
+function name(){return $('playerName').value.trim()}
+async function request(path,options={}) {
+ const r=await fetch(API+path,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});
+ const data=await r.json().catch(()=>({success:false,error:'پاسخ سرور قابل خواندن نیست'}));
+ if(!r.ok||data.success===false) throw new Error(data.error||data.message||'خطا در ارتباط با سرور');
+ return data;
+}
+async function enterRoom(data){
+ currentCode=data.code; playerId=data.playerId||data.player?.id||'';
+ $('shownCode').textContent=currentCode;
+ $('room').style.display='block';
+ $('roomCode').value=currentCode;
+ await loadRoom();
+ connectSocket();
+ if(refreshTimer)clearInterval(refreshTimer);
+ refreshTimer=setInterval(loadRoom,5000);
+}
+async function createRoom(){
+ if(!name())return status('لطفاً ابتدا نام بازیکن را وارد کنید.');
+ $('createBtn').disabled=true;status('در حال ساخت اتاق...');
+ try{const d=await request('/api/rooms/create',{method:'POST',body:JSON.stringify({name:name()})});await enterRoom(d);status('اتاق با موفقیت ساخته شد. کد را برای دوستانتان بفرستید.')}
+ catch(e){status('ساخت اتاق ناموفق بود: '+e.message)}
+ finally{$('createBtn').disabled=false}
+}
+async function joinRoom(){
+ const code=$('roomCode').value.trim().toUpperCase();
+ if(!name())return status('لطفاً ابتدا نام بازیکن را وارد کنید.');
+ if(!code)return status('کد اتاق را وارد کنید.');
+ $('joinBtn').disabled=true;status('در حال ورود به اتاق...');
+ try{const d=await request('/api/rooms/join',{method:'POST',body:JSON.stringify({code,name:name()})});await enterRoom(d);status('با موفقیت وارد اتاق شدید.')}
+ catch(e){status('ورود به اتاق ناموفق بود: '+e.message)}
+ finally{$('joinBtn').disabled=false}
+}
+async function loadRoom(){
+ if(!currentCode)return;
+ try{
+ const d=await request('/api/rooms/'+encodeURIComponent(currentCode));
+ $('players').innerHTML='';
+ (d.players||[]).forEach(p=>{const li=document.createElement('li');li.textContent=p.name+(p.host?' (سازنده اتاق)':'');$('players').appendChild(li)});
+ }catch(e){status('به‌روزرسانی اتاق: '+e.message)}
+}
+function connectSocket(){
+ if(socket)socket.close();
+ try{
+ const url=API.replace(/^http/,'ws')+'/ws?code='+encodeURIComponent(currentCode)+'&playerId='+encodeURIComponent(playerId);
+ socket=new WebSocket(url);
+ socket.onmessage=()=>loadRoom();
+ socket.onclose=()=>{};
+ }catch(e){}
+}
+$('createBtn').addEventListener('click',createRoom);
+$('joinBtn').addEventListener('click',joinRoom);
+$('copyBtn').addEventListener('click',async()=>{
+ try{await navigator.clipboard.writeText(currentCode);status('کد اتاق کپی شد.')}
+ catch(e){status('کد اتاق را دستی کپی کنید: '+currentCode)}
+});
+$('roomCode').addEventListener('input',e=>e.target.value=e.target.value.toUpperCase());
+</script>
+</body>
+</html>
